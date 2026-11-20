@@ -1,0 +1,15 @@
+{
+  "name": "snow-idira",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ServiceNow -> CyberArk Idira just-in-time access policies (Script Include sources, installer background scripts, local tests)",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "node tools/build.js",
+    "check": "node tools/build.js --check",
+    "test": "node --test tests/"
+  }
+}

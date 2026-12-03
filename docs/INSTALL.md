@@ -222,7 +222,7 @@ Re-running is safe: it only applies changes. To change the catalog, edit the `ID
 
 | Action | Input | Script step | Outputs |
 |---|---|---|---|
-| `Idira - Provision Policy` | `requested_item` (Record: sc_req_item) | `flow_actions/idira_provision_policy.js`; script input `ritm_sys_id` = `requested_item` → Sys ID | `success` (True/False), `state`, `policy_id`, `policy_name`, `message` |
+| `Idira - Provision Policy` | `requested_item` (Record: sc_req_item) | `flow_actions/idira_provision_policy.js`; script input `ritm_sys_id` = the `requested_item` pill (the action editor can't expand it to Sys ID; dropping the record pill in gives the sys_id, and the script accepts a record too) | `success` (True/False), `state`, `policy_id`, `policy_name`, `message` |
 | `Idira - Revoke Policy` | `requested_item`, `reason` | `flow_actions/idira_revoke_policy.js` | `success`, `state`, `message` |
 
 **Flow**: `Idira - Access Request` — one flow serves all three catalog items (the provision action picks the policy type from the item's `idira_policy_type`).

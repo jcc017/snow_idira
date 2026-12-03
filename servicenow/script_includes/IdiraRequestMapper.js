@@ -15,7 +15,8 @@
  *     settings: { prefix, timeZone, defaultDurationHours, maxDurationHours,
  *                 defaultMaxSessionHours, defaultIdleMinutes, ipLogicalName,
  *                 defaultSshUsername, defaultRdpGroups: [],
- *                 entraRoleMap: '' (optional JSON {"Role name": "id"}) }
+ *                 entraRoleMap: '' (optional JSON {"Role name": "id"}),
+ *                 awsRoleMap: '' (optional JSON {"Friendly name": "RoleName | path/RoleName | role ARN"}) }
  *   }
  *
  * Variable names per policy type are documented in docs/CATALOG_ITEMS.md and created by
@@ -89,6 +90,20 @@ IdiraRequestMapper.ENTRA_ROLES = {
     'License Administrator': '4d6ac14f-3453-41d0-bef9-a3e0c569773a',
     'Service Support Administrator': 'f023fd81-a637-4b56-95fd-791ac0226033'
 };
+
+/**
+ * AWS (SCA, IAM federation — not IAM Identity Center). SCA wants the IAM role ARN
+ * arn:aws:iam::<account id>:role/<path/><RoleName>. Unlike Entra there are no global role ids:
+ * roles are created per account, so there is no built-in table. The equivalent is:
+ *   1. <scope>.aws_role_map JSON {"Friendly name": value}, matched ignoring case and extra spaces.
+ *      value = "RoleName", "path/RoleName" (ARN built with the request's account id) or a full ARN.
+ *   2. A full role ARN typed by the requester passes through.
+ *   3. A bare IAM role name (optionally with a path) becomes an ARN in the request's account.
+ * A full ARN must belong to the request's account id.
+ */
+IdiraRequestMapper.AWS_ACCOUNT = /^\d{12}$/;
+IdiraRequestMapper.AWS_ROLE_ARN = /^arn:aws(-[a-z]+)*:iam::(\d{12}):role\/([\w+=,.@\-]+\/)*[\w+=,.@\-]{1,64}$/;
+IdiraRequestMapper.AWS_ROLE_NAME = /^\/?([\w+=,.@\-]+\/)*[\w+=,.@\-]{1,64}$/;
 
 IdiraRequestMapper.prototype = {
     initialize: function () {},
@@ -313,6 +328,10 @@ IdiraRequestMapper.prototype = {
             var role = this._entraRoleId(t.roleId, (s || {}).entraRoleMap);
             if (role.error) errors.push(role.error); else t.roleId = role.id;
         }
+        if (provider === 'AWS') {
+            var arn = this._awsRoleArn(t.roleId, t.workspaceId, (s || {}).awsRoleMap);
+            if (arn.error) errors.push(arn.error); else t.roleId = arn.id;
+        }
         if (vars.cloud_org_id) t.orgId = vars.cloud_org_id;
         if (wsType) t.workspaceType = wsType;
         req.cloud = { provider: provider, targets: [t] };
@@ -349,6 +368,49 @@ IdiraRequestMapper.prototype = {
         }
         return { error: 'Unknown Entra ID role "' + v + '". Enter the built-in role name exactly as shown in ' +
             'Entra (e.g. Global Reader), or the role ID. Custom roles must be added to the entra_role_map property.' };
+    },
+
+    /**
+     * AWS role friendly name / role name / ARN -> IAM role ARN in the request's account.
+     * overridesJson: optional JSON object {"Friendly name": "RoleName|path/RoleName|ARN"}
+     * from <scope>.aws_role_map.
+     */
+    _awsRoleArn: function (value, accountId, overridesJson) {
+        var v = String(value || '').trim();
+        if (!v) return { id: v };
+        var acct = String(accountId || '').trim();
+        function norm(n) { return String(n).toLowerCase().replace(/\s+/g, ' ').trim(); }
+        function resolve(role, source) {
+            var m = IdiraRequestMapper.AWS_ROLE_ARN.exec(role);
+            if (m) {
+                if (acct && m[2] !== acct) {
+                    return { error: source + ' ARN ' + role + ' is in account ' + m[2] +
+                        ', but the request is for account ' + acct };
+                }
+                return { id: role };
+            }
+            if (!IdiraRequestMapper.AWS_ROLE_NAME.test(role)) return null;
+            if (!IdiraRequestMapper.AWS_ACCOUNT.test(acct)) {
+                return { error: 'An AWS account ID (12 digits) is needed to build the role ARN for "' + role + '"' };
+            }
+            return { id: 'arn:aws:iam::' + acct + ':role/' + role.replace(/^\//, '') };
+        }
+        if (overridesJson) {
+            var extra;
+            try { extra = JSON.parse(overridesJson); } catch (e) {
+                return { error: 'System property aws_role_map is not valid JSON' };
+            }
+            var key = norm(v);
+            for (var o in extra) {
+                if (extra.hasOwnProperty(o) && norm(o) === key) {
+                    var r = resolve(String(extra[o]).trim(), 'aws_role_map entry "' + o + '":');
+                    return r || { error: 'aws_role_map entry "' + o + '" is not an IAM role name or role ARN' };
+                }
+            }
+        }
+        return resolve(v, 'Role') || { error: 'Unknown AWS role "' + v + '". Enter the IAM role name exactly as ' +
+            'it appears in AWS (e.g. ReadOnlyAccessRole) or its role ARN. Friendly names must be added to the ' +
+            'aws_role_map property.' };
     },
 
     // ------------------------------------------------------------------ helpers

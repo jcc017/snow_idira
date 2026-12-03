@@ -135,7 +135,7 @@ var IDIRA_CATALOG = {
                 // so the mapper sends the directory ID as workspaceId (UI policy below).
                 { name: 'cloud_workspace_id', type: 'text', order: 500, question: 'Account / subscription / project ID' },
                 { name: 'cloud_role_id', type: 'text', order: 600, question: 'Role', mandatory: true,
-                  help: 'AWS: role ARN. Azure directory: Entra ID role name (e.g. Global Reader) or role ID. Other Azure: role definition ID. GCP: role name.' }
+                  help: 'AWS: IAM role name (e.g. ReadOnlyAccessRole), role ARN, or a friendly name from aws_role_map. Azure directory: Entra ID role name (e.g. Global Reader) or role ID. Other Azure: role definition ID. GCP: role name.' }
             ],
             uiPolicies: [
                 hidePolicyTypeUiPolicy(),

@@ -14,12 +14,13 @@
 
 | To change | Edit |
 |---|---|
+| Ledger table, app properties, app install | `tools/templates/05_build_app.template.js` (Script Includes are embedded from `servicenow/script_includes/` automatically) |
 | Catalog items, variables, choices, UI policies | `IDIRA_CATALOG` in `tools/templates/10_build_catalog.template.js` (keep `docs/CATALOG_ITEMS.md` in step) |
 | Revoke business rules, Revoke button, sweep job | the sources in `servicenow/business_rules/`, `ui_actions/`, `scheduled_jobs/`, or `tools/templates/20_build_automation.template.js` |
 | Portal pages and widgets | `tools/templates/30_build_portal.template.js` |
 | Record helpers shared by all installers | `tools/lib/builder_base.js` |
 
-Then run `npm run build`. `npm test` fails if a generated file is stale.
+Then run `npm run build`. `npm test` fails if a generated file is stale. Instance-specific values never go in tracked files: use the git-ignored `local/install.json` + `npm run build:local`.
 
 Installers must stay **idempotent** (find-or-create, update only what changed, support `DRY_RUN`). ServiceNow renames some records on insert (e.g. portal containers), so look records up by stable keys, not display names.
 

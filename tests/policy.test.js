@@ -266,6 +266,50 @@ test('Cloud: a workspace type left over from another provider is ignored', () =>
   assert.deepEqual(p.targets, { targets: [{ roleId: 'arn:aws:iam::123456789012:role/PowerUser', workspaceId: '123456789012' }] });
 });
 
+test('Cloud AWS: a bare IAM role name (or path/name) becomes an ARN in the request account', () => {
+  for (const [typed, arn] of [
+    ['ReadOnlyAccessRole', 'arn:aws:iam::123456789012:role/ReadOnlyAccessRole'],
+    ['ops/PowerUser', 'arn:aws:iam::123456789012:role/ops/PowerUser'],
+    ['/ops/PowerUser', 'arn:aws:iam::123456789012:role/ops/PowerUser'],
+  ]) {
+    const p = mapAndBuild('cloud', { cloud_provider: 'AWS', cloud_workspace_id: '123456789012', cloud_role_id: typed });
+    assert.deepEqual(p.targets, { targets: [{ roleId: arn, workspaceId: '123456789012' }] });
+  }
+});
+
+test('Cloud AWS: aws_role_map resolves friendly names (case/space-insensitive) to a role name or ARN', () => {
+  const ctx = { ...CTX, settings: { ...SETTINGS, awsRoleMap: JSON.stringify({
+    'Read Only': 'CyberArk-ReadOnly',
+    'Power User': 'arn:aws:iam::123456789012:role/sca/CyberArk-PowerUser',
+  }) } };
+  const ro = mapAndBuild('cloud', { cloud_provider: 'AWS', cloud_workspace_id: '123456789012', cloud_role_id: '  read   only ' }, ctx);
+  assert.equal(ro.targets.targets[0].roleId, 'arn:aws:iam::123456789012:role/CyberArk-ReadOnly');
+  const pu = mapAndBuild('cloud', { cloud_provider: 'AWS', cloud_workspace_id: '123456789012', cloud_role_id: 'Power User' }, ctx);
+  assert.equal(pu.targets.targets[0].roleId, 'arn:aws:iam::123456789012:role/sca/CyberArk-PowerUser');
+});
+
+test('Cloud AWS: unknown friendly name, wrong-account ARN, missing account or bad aws_role_map fail the request', () => {
+  const m = new SI.IdiraRequestMapper();
+  const errs = (vars, ctx = CTX) => plain(m.map('cloud', { cloud_provider: 'AWS', ...vars }, ctx).errors).join();
+  assert.match(errs({ cloud_workspace_id: '123456789012', cloud_role_id: 'Power User' }), /Unknown AWS role "Power User"/);
+  assert.match(errs({ cloud_workspace_id: '123456789012', cloud_role_id: 'arn:aws:iam::210987654321:role/X' }),
+    /is in account 210987654321, but the request is for account 123456789012/);
+  assert.match(errs({ cloud_workspace_id: '', cloud_role_id: 'PowerUser' }), /AWS account ID \(12 digits\) is needed/);
+  const bad = { ...CTX, settings: { ...SETTINGS, awsRoleMap: '{not json' } };
+  assert.match(errs({ cloud_workspace_id: '123456789012', cloud_role_id: 'PowerUser' }, bad), /aws_role_map is not valid JSON/);
+  const junk = { ...CTX, settings: { ...SETTINGS, awsRoleMap: JSON.stringify({ 'Power User': 'not a role!' }) } };
+  assert.match(errs({ cloud_workspace_id: '123456789012', cloud_role_id: 'power user' }, junk), /"Power User" is not an IAM role name or role ARN/);
+});
+
+test('Cloud AWS: GovCloud ARNs pass through; Azure/GCP roles are not touched by the AWS resolver', () => {
+  const gov = mapAndBuild('cloud', { cloud_provider: 'AWS', cloud_workspace_id: '123456789012',
+    cloud_role_id: 'arn:aws-us-gov:iam::123456789012:role/PowerUser' });
+  assert.equal(gov.targets.targets[0].roleId, 'arn:aws-us-gov:iam::123456789012:role/PowerUser');
+  const gcp = mapAndBuild('cloud', { cloud_provider: 'GCP', cloud_workspace_id: 'my-project',
+    cloud_role_id: 'roles/viewer', cloud_workspace_type: 'project' });
+  assert.equal(gcp.targets.targets[0].roleId, 'roles/viewer');
+});
+
 test('Cloud Azure: ids already in ARM form are left alone', () => {
   const p = mapAndBuild('cloud', {
     cloud_provider: 'Azure',

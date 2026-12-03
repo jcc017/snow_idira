@@ -6,6 +6,8 @@
 
 # Local-only notes (Claude Code loads CLAUDE.local.md automatically)
 CLAUDE.local.md
+# Your instance values + filled-in script copies (npm run build:local)
+local/
 
 # Media and large binaries (keep recordings outside the repo)
 *.mp4

@@ -49,6 +49,7 @@ Create them at `sys_properties_list.do` → **New** with your app selected (suff
 | Key | Default | Purpose / when to change |
 |---|---|---|
 | `entra_role_map` | blank | JSON `{"Role name": "<role id>"}`. Azure **directory** (Entra ID) requests accept a role *name*; common built-in roles are known (`IdiraRequestMapper.ENTRA_ROLES`). Add custom roles here, or correct a built-in entry (this property wins). Find an ID in the Entra admin center: *Roles and administrators* → role → *Description* → Template ID. |
+| `aws_role_map` | blank | JSON `{"Friendly name": "RoleName"}`; a value may also be `path/RoleName` or a full role ARN. AWS requests accept these friendly names (matched ignoring case and extra spaces). Without a map, requesters type the IAM role name or ARN. Role names are built into `arn:aws:iam::<account id>:role/<name>` using the request's account ID, so one entry serves every account that has a role of that name. A full ARN pins the entry to one account (other accounts fail). IAM roles are per account, so unlike Entra there is no built-in table. |
 
 ## Installer script settings
 
@@ -56,7 +57,11 @@ Variables at the top of each generated background script:
 
 | Script | Variable | Default | Meaning |
 |---|---|---|---|
-| all three | `DRY_RUN` | `true` | Log what would change; write nothing. |
+| all | `DRY_RUN` | `true` | Log what would change; write nothing. |
+| `05_build_app.js` | `TARGET_SCOPE` | blank | **Set it on a first install** (the scope from Studio). Blank = the scope that owns `IdiraProvisioner`. |
+| `05_build_app.js` | `LEDGER_TABLE` | blank | Blank = `<scope>_policy`. Another name also sets the `ledger_table` property. |
+| `05_build_app.js` | `IDIRA_PROPERTIES` | minimum set | Property suffix → value; blank = not created. |
+| `05_build_app.js` | `OVERWRITE_PROPERTIES` | `false` | `true` = replace properties that already exist. |
 | `10_build_catalog.js` | `PRUNE_EXTRA_VARIABLES` | `false` | Delete item variables that aren't in the spec (otherwise only listed). |
 | `20_build_automation.js` | `REVOKE_ROLE` | blank | Role for the Revoke button. Blank = `<scope>.admin` if it exists, else `admin`. |
 | `20_build_automation.js`, `30_build_portal.js` | `TARGET_SCOPE` | blank | Idira app scope. Blank = the scope that owns `IdiraProvisioner`. |

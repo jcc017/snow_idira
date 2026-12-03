@@ -40,7 +40,8 @@ IdiraConfig.DEFAULTS = {
     'vm_default_rdp_groups': 'Remote Desktop Users', // local groups for the RDP ephemeral user (comma separated)
 
     // --- SCA cloud specifics -------------------------------------------------
-    'entra_role_map': ''                // optional JSON {"Role name": "<role id>"}: custom Entra roles / overrides for directory targets
+    'entra_role_map': '',               // optional JSON {"Role name": "<role id>"}: custom Entra roles / overrides for directory targets
+    'aws_role_map': ''                  // optional JSON {"Friendly name": "RoleName | path/RoleName | role ARN"}: AWS role names for SCA
 };
 
 IdiraConfig.prototype = {

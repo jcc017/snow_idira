@@ -320,14 +320,14 @@ IdiraAppBuilder.prototype = {
     buildRole: function (scope, owner) {
         var name = scope + '.admin';
         return this.upsert('sys_user_role', { name: name },
-            this.with(owner, { description: 'Administers the Idira app and reads its ledger. Built by 05_build_app.js.' }),
+            this.owned(owner, { description: 'Administers the Idira app and reads its ledger. Built by 05_build_app.js.' }),
             'role ' + name);
     },
 
     buildTable: function (scope, table, roleId, owner) {
         var existing = new GlideRecord('sys_db_object');
         var isNew = !existing.get('name', table);
-        var fields = this.with(owner, {
+        var fields = this.owned(owner, {
             label: 'Idira Policy',
             // Application Access: other scopes may read (the End access page reads the ledger from global).
             access: 'public', read_access: true, create_access: false, update_access: false, delete_access: false
@@ -359,7 +359,7 @@ IdiraAppBuilder.prototype = {
     buildColumns: function (table, owner) {
         for (var i = 0; i < IDIRA_LEDGER_COLUMNS.length; i++) {
             var c = IDIRA_LEDGER_COLUMNS[i];
-            var f = this.with(owner, { column_label: c.label, internal_type: c.type, active: true });
+            var f = this.owned(owner, { column_label: c.label, internal_type: c.type, active: true });
             if (c.reference) f.reference = c.reference;
             if (c.length) f.max_length = c.length;
             if (c.choices) f.choice = 1; // drop-down with --None--
@@ -368,7 +368,7 @@ IdiraAppBuilder.prototype = {
             for (var j = 0; c.choices && j < c.choices.length; j++) {
                 this.upsert('sys_choice',
                     { name: table, element: c.element, value: c.choices[j][0], language: 'en' },
-                    this.with(owner, { label: c.choices[j][1], sequence: (j + 1) * 10, inactive: false }),
+                    this.owned(owner, { label: c.choices[j][1], sequence: (j + 1) * 10, inactive: false }),
                     'choice ' + c.element + '=' + c.choices[j][0]);
             }
         }
@@ -423,7 +423,7 @@ IdiraAppBuilder.prototype = {
                 this.counts.unchanged++;
                 continue;
             }
-            this.upsert('sys_properties', { name: name }, this.with(owner, {
+            this.upsert('sys_properties', { name: name }, this.owned(owner, {
                 value: value,
                 type: key === 'dry_run' ? 'boolean' : 'string',
                 description: 'Idira integration — see docs/CONFIGURATION.md. Built by 05_build_app.js.'
@@ -434,7 +434,7 @@ IdiraAppBuilder.prototype = {
     buildScriptIncludes: function (scope, owner) {
         for (var name in IDIRA_SCRIPT_INCLUDES) {
             if (!IDIRA_SCRIPT_INCLUDES.hasOwnProperty(name)) continue;
-            this.upsert('sys_script_include', { api_name: scope + '.' + name }, this.with(owner, {
+            this.upsert('sys_script_include', { api_name: scope + '.' + name }, this.owned(owner, {
                 name: name,
                 script: IDIRA_SCRIPT_INCLUDES[name],
                 access: 'package_private', // "This application scope only"
@@ -445,7 +445,7 @@ IdiraAppBuilder.prototype = {
         }
     },
 
-    with: function (owner, fields) {
+    owned: function (owner, fields) {
         var out = this.copy(fields);
         for (var o in owner) if (owner.hasOwnProperty(o)) out[o] = owner[o];
         return out;

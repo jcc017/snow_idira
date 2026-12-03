@@ -33,7 +33,7 @@ function app({ seedOpts, ...opts } = {}) {
 }
 const PROPS = { subdomain: 'acme', identity_url: 'https://abc1234.id.cyberark.cloud', auth_mode: 'oauth_registry',
   oauth_profile_name: 'Idira', dry_run: 'true', vm_api: 'sia', db_api: '', aws_role_map: '{"Read Only":"ReadOnlyRole"}' };
-const OWNED = ['sys_user_role', 'sys_db_object', 'sys_dictionary', 'sys_choice', 'sys_properties', 'sys_script_include'];
+const OWNED = ['sys_user_role', 'sys_db_object', 'sys_dictionary', 'sys_properties', 'sys_script_include'];
 
 test('embedded Script Includes are byte-identical to servicenow/script_includes/*.js', () => {
   const inst = makeInstance();
@@ -166,6 +166,8 @@ test('existing role from Studio is reused; missing related-list layout is a warn
   const inst = app({ seedOpts: { role: true, relatedList: false } });
   const r = inst.run();
   assert.equal(inst.db.sys_user_role.length, 1);
+  assert.equal(inst.db.sys_user_role[0].description, undefined, 'Studio role left untouched');
+  assert.equal(inst.db.sys_choice[0].sys_scope, undefined, 'choices carry no owner');
   assert.match(r.log, /No related-list layout found for the Requested Item default view/);
 });
 

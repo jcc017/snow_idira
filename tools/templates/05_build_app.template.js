@@ -127,9 +127,11 @@ IdiraAppBuilder.prototype = {
 
     buildRole: function (scope, owner) {
         var name = scope + '.admin';
-        return this.upsert('sys_user_role', { name: name },
-            this.owned(owner, { description: 'Administers the Idira app and reads its ledger. Built by 05_build_app.js.' }),
-            'role ' + name);
+        var existing = new GlideRecord('sys_user_role');
+        if (existing.get('name', name)) { this.counts.unchanged++; return existing.getUniqueValue(); } // Studio made it
+        return this.insert('sys_user_role', this.owned(owner, {
+            name: name, description: 'Administers the Idira app and reads its ledger. Built by 05_build_app.js.'
+        }), 'role ' + name);
     },
 
     buildTable: function (scope, table, roleId, owner) {
@@ -176,7 +178,8 @@ IdiraAppBuilder.prototype = {
             for (var j = 0; c.choices && j < c.choices.length; j++) {
                 this.upsert('sys_choice',
                     { name: table, element: c.element, value: c.choices[j][0], language: 'en' },
-                    this.owned(owner, { label: c.choices[j][1], sequence: (j + 1) * 10, inactive: false }),
+                    // No owner: choices belong to their column (sys_choice has no sys_scope on some releases).
+                    { label: c.choices[j][1], sequence: (j + 1) * 10, inactive: false },
                     'choice ' + c.element + '=' + c.choices[j][0]);
             }
         }

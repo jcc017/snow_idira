@@ -4,6 +4,8 @@
  * READ-ONLY. Before enabling SSO (docs/SSO_JIT.md A1), shows what this release actually has for
  * Multi-Provider SSO and Account Recovery (ACR): plugins, tables, navigator modules and
  * properties. Menu names and plugin ids move between releases; this finds them instead of guessing.
+ * Plugins that are not installed yet don't appear in sys_plugins — install them from Application
+ * Manager ($allappsmgmt.do), e.g. "Integration - Multiple Provider Single Sign-On Installer".
  * Prints no secrets (only SSO/ACR property names and values).
  */
 (function () {
@@ -11,7 +13,7 @@
         ' patch=' + gs.getProperty('glide.buildtag', '?')];
 
     out.push('', '-- Tables (true = exists)');
-    var tables = ['acr_user', 'saml2_update1_properties', 'sso_properties', 'sys_auth_profile', 'mfa_criteria'];
+    var tables = ['acr_user', 'saml2_update1_properties', 'sso_properties', 'sys_auth_profile', 'multi_factor_criteria', 'user_multifactor_auth'];
     for (var t = 0; t < tables.length; t++) out.push(tables[t] + ': ' + new GlideRecord(tables[t]).isValid());
 
     out.push('', '-- Plugins matching sso / single sign / recovery / multi-factor');

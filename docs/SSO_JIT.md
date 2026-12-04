@@ -30,7 +30,7 @@ Privileged Access tiles ──► catalog item ──► RITM ──► approval
 
 ### A1. ServiceNow: enable Multi-Provider SSO
 
-1. **All → System Definition → Plugins** (`v_plugin_list.do`): activate **Integration - Multiple Provider Single Sign-On Installer** (`com.snc.integration.sso.multi.installer`). On recent releases it's often already active.
+1. Activate **Integration - Multiple Provider Single Sign-On Installer** (`com.snc.integration.sso.multi.installer`). Older releases: **All → System Definition → Plugins** (`v_plugin_list.do`). Recent releases (seen on Brazil) list plugins that aren't installed only in **Application Manager** (`$allappsmgmt.do`), and a new PDI may not have it. The plugin also brings Account Recovery (`acr_user`). `servicenow/diagnostics/diagnose_sso_setup.js` (read-only, from global) shows which SSO/ACR tables, menus and properties your release has.
 2. **Set up Account Recovery (ACR) first.** Newer releases refuse to enable SSO (*"ACR property (glide.sso.acr.enabled) must be enabled and at least one account must be opted for ACR"*) until:
    - `glide.sso.acr.enabled = true`
    - at least one admin is enrolled as an ACR user (`acr_user` list; MFA is required for that user)
@@ -80,6 +80,7 @@ See [PORTAL.md](PORTAL.md) section C: Service Portal homepage, relay state, or E
 Identity provider record from A3 → **User Provisioning** tab:
 
 - **Auto Provisioning User:** checked (creates the user on first SSO login).
+- Some releases also have a global switch: set the system property `glide.authenticate.multisso.user.autoprovision = true` (it was `false` on a new Brazil PDI).
 - **Update User Record Upon Each Login:** checked (keeps name and email in step with Idira).
 
 ### B2. Idira: send the user's details in the assertion

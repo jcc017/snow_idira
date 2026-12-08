@@ -441,3 +441,27 @@ test('rdp_groups "Power Users" choice passes through as the local group', () => 
   const p = mapAndBuild('vm', { target_hosts: 'w.example', protocol: 'rdp', rdp_groups: 'Power Users' });
   assert.deepEqual(p.behavior.connectAs.rdp.localEphemeralUser.assignGroups, ['Power Users']);
 });
+
+test('Cloud Azure dropdowns: azure_directory / azure_subscription win over the text fields', () => {
+  const dir = 'dddddddd-4444-4444-8444-000000000004';
+  const sub = 'eeeeeeee-5555-4555-8555-000000000005';
+  const p = mapAndBuild('cloud', { ...AZ_SUB, cloud_org_id: '', cloud_workspace_id: 'stale', azure_directory: dir,
+    azure_subscription: sub, cloud_role_id: 'Reader' });
+  assert.deepEqual(p.targets.targets[0], { roleId: ROLE_DEF + 'acdd72a7-3385-48ef-bd42-f606fba81ae7',
+    workspaceId: 'subscriptions/' + sub, orgId: dir, workspaceType: 'subscription' });
+
+  const d = mapAndBuild('cloud', { cloud_provider: 'Azure', cloud_workspace_type: 'directory', azure_directory: dir,
+    azure_subscription: sub, cloud_role_id: 'Global Reader' });
+  assert.deepEqual(d.targets.targets[0], { roleId: 'f2ef992c-3afb-46b9-b7cf-a126ee74c451', workspaceId: dir, orgId: dir, workspaceType: 'directory' });
+});
+
+test('Cloud Azure dropdowns: subscription dropdown is ignored for other workspace types and other providers', () => {
+  const m = new SI.IdiraRequestMapper();
+  const rg = m.map('cloud', { ...AZ_SUB, cloud_workspace_type: 'resource_group', cloud_workspace_id: 'subscriptions/x/resourceGroups/rg1',
+    azure_subscription: 'eeeeeeee-5555-4555-8555-000000000005', cloud_role_id: 'Reader' }, CTX).request.cloud.targets[0];
+  assert.equal(rg.workspaceId, 'subscriptions/x/resourceGroups/rg1');
+  const aws = m.map('cloud', { cloud_provider: 'AWS', cloud_workspace_id: '123456789012', cloud_role_id: 'ReadOnly',
+    azure_directory: 'dddddddd-4444-4444-8444-000000000004', azure_subscription: 'eeeeeeee-5555-4555-8555-000000000005' }, CTX).request.cloud.targets[0];
+  assert.equal(aws.workspaceId, '123456789012');
+  assert.equal(aws.orgId, undefined);
+});

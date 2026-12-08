@@ -371,11 +371,18 @@ IdiraRequestMapper.prototype = {
         // Workspace type only applies to Azure/GCP; ignore a value left over from switching provider.
         var wsType = (provider === 'Azure' || provider === 'GCP') ? (vars.cloud_workspace_type || '') : '';
         var t = { roleId: vars.cloud_role_id || '', workspaceId: vars.cloud_workspace_id || '' };
+        var orgId = vars.cloud_org_id || '';
+        // Azure dropdowns (optional catalog variables, see AZURE_CHOICES in 10_build_catalog)
+        // win over the text fields they replace on the form.
+        if (provider === 'Azure') {
+            if (vars.azure_directory) orgId = vars.azure_directory;
+            if (wsType === 'subscription' && vars.azure_subscription) t.workspaceId = vars.azure_subscription;
+        }
         // Azure directory (Entra ID) target: the workspace is the directory itself, so
         // workspaceId = orgId = directory id (idsec-sdk-golang v0.13.0 SCA e2e test data).
         // The form hides cloud_workspace_id for this case.
         if (provider === 'Azure' && wsType === 'directory') {
-            t.workspaceId = vars.cloud_org_id || '';
+            t.workspaceId = orgId;
             var role = this._entraRoleId(t.roleId, (s || {}).entraRoleMap);
             if (role.error) errors.push(role.error); else t.roleId = role.id;
         } else if (provider === 'Azure') {
@@ -387,7 +394,7 @@ IdiraRequestMapper.prototype = {
             var arn = this._awsRoleArn(t.roleId, t.workspaceId, (s || {}).awsRoleMap);
             if (arn.error) errors.push(arn.error); else t.roleId = arn.id;
         }
-        if (vars.cloud_org_id) t.orgId = vars.cloud_org_id;
+        if (orgId) t.orgId = orgId;
         if (wsType) t.workspaceType = wsType;
         req.cloud = { provider: provider, targets: [t] };
         return errors;

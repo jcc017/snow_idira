@@ -250,12 +250,61 @@ test('Cloud Azure directory: unknown role name or bad entra_role_map fails the r
   assert.match(plain(m.map('cloud', vars, notGuid).errors).join(), /"Global Reeder" is not a role id/);
 });
 
-test('Cloud Azure subscription: role names are NOT looked up in the Entra table', () => {
+const AZ_SUB = { cloud_provider: 'Azure', cloud_workspace_id: 'aaaaaaaa-1111-4111-8111-000000000001',
+  cloud_org_id: 'bbbbbbbb-2222-4222-8222-000000000002', cloud_workspace_type: 'subscription' };
+const ROLE_DEF = '/providers/Microsoft.Authorization/roleDefinitions/';
+
+test('Cloud Azure subscription: Azure RBAC role NAME resolves to its role definition (case/space-insensitive)', () => {
+  const cases = { 'Reader': 'acdd72a7-3385-48ef-bd42-f606fba81ae7', '  reader ': 'acdd72a7-3385-48ef-bd42-f606fba81ae7',
+    'virtual machine   contributor': '9980e02c-c2be-4d73-94e8-173b1dc7cf3c' };
+  for (const [name, id] of Object.entries(cases)) {
+    const p = mapAndBuild('cloud', { ...AZ_SUB, cloud_role_id: name });
+    assert.equal(p.targets.targets[0].roleId, ROLE_DEF + id, name);
+  }
+});
+
+test('Cloud Azure: RBAC lookup applies to every non-directory workspace type', () => {
+  for (const ws of ['resource_group', 'resource', 'management_group']) {
+    const m = new SI.IdiraRequestMapper();
+    const { request, errors } = m.map('cloud', { ...AZ_SUB, cloud_workspace_type: ws, cloud_role_id: 'Owner' }, CTX);
+    assert.deepEqual(plain(errors), [], ws);
+    assert.equal(request.cloud.targets[0].roleId, '8e3af657-a8ff-443c-a75c-2fe8c4bcb635', ws);
+  }
+});
+
+test('Cloud Azure subscription: role definition GUIDs and ARM paths pass through', () => {
+  const guid = 'cccccccc-3333-4333-8333-000000000003';
+  const scoped = '/subscriptions/aaaaaaaa-1111-4111-8111-000000000001' + ROLE_DEF + guid;
+  assert.equal(mapAndBuild('cloud', { ...AZ_SUB, cloud_role_id: guid }).targets.targets[0].roleId, ROLE_DEF + guid);
+  assert.equal(mapAndBuild('cloud', { ...AZ_SUB, cloud_role_id: ROLE_DEF + guid }).targets.targets[0].roleId, ROLE_DEF + guid);
+  assert.equal(mapAndBuild('cloud', { ...AZ_SUB, cloud_role_id: scoped }).targets.targets[0].roleId, scoped);
+});
+
+test('Cloud Azure subscription: azure_role_map adds custom roles and overrides built-ins', () => {
+  const custom = '11111111-2222-3333-4444-555555555555';
+  const path = '/subscriptions/aaaaaaaa-1111-4111-8111-000000000001' + ROLE_DEF + custom;
+  const ctx = { ...CTX, settings: { ...SETTINGS, azureRoleMap: JSON.stringify({ 'Murphy Lab Operator': path, 'Reader': custom }) } };
+  assert.equal(mapAndBuild('cloud', { ...AZ_SUB, cloud_role_id: 'murphy lab operator' }, ctx).targets.targets[0].roleId, path);
+  assert.equal(mapAndBuild('cloud', { ...AZ_SUB, cloud_role_id: 'Reader' }, ctx).targets.targets[0].roleId, ROLE_DEF + custom);
+});
+
+test('Cloud Azure subscription: unknown role, Entra role or bad azure_role_map fails the request', () => {
   const m = new SI.IdiraRequestMapper();
-  const { request, errors } = m.map('cloud', { cloud_provider: 'Azure', cloud_workspace_id: 'aaaaaaaa-1111-4111-8111-000000000001',
-    cloud_role_id: 'Global Reader', cloud_org_id: 'bbbbbbbb-2222-4222-8222-000000000002', cloud_workspace_type: 'subscription' }, CTX);
-  assert.equal(errors.length, 0);
-  assert.equal(request.cloud.targets[0].roleId, 'Global Reader');
+  const err = (vars, ctx) => plain(m.map('cloud', vars, ctx || CTX).errors).join();
+  assert.match(err({ ...AZ_SUB, cloud_role_id: 'Raeder' }), /Unknown Azure role "Raeder"/);
+  assert.match(err({ ...AZ_SUB, cloud_role_id: 'Global Reader' }), /"Global Reader" is an Entra ID role.*Directory \(Entra ID\)/);
+  assert.match(err({ ...AZ_SUB, cloud_role_id: 'Raeder' }, { ...CTX, settings: { ...SETTINGS, azureRoleMap: '{not json' } }),
+    /azure_role_map is not valid JSON/);
+  assert.match(err({ ...AZ_SUB, cloud_role_id: 'Raeder' }, { ...CTX, settings: { ...SETTINGS, azureRoleMap: JSON.stringify({ Raeder: 'oops' }) } }),
+    /azure_role_map entry "Raeder" is not a role definition id/);
+});
+
+test('Cloud Azure: a name in both tables follows the workspace type', () => {
+  const m = new SI.IdiraRequestMapper();
+  const sub = m.map('cloud', { ...AZ_SUB, cloud_role_id: 'Security Reader' }, CTX).request.cloud.targets[0].roleId;
+  const dir = m.map('cloud', { ...AZ_SUB, cloud_workspace_type: 'directory', cloud_role_id: 'Security Reader' }, CTX).request.cloud.targets[0].roleId;
+  assert.equal(sub, '39bc4728-0917-49c7-9d2c-d95423bc2eb4');
+  assert.equal(dir, '5d6b6bb7-de71-4623-b4af-96380a352509');
 });
 
 test('Cloud: a workspace type left over from another provider is ignored', () => {

@@ -16,6 +16,7 @@
  *                 defaultMaxSessionHours, defaultIdleMinutes, ipLogicalName,
  *                 defaultSshUsername, defaultRdpGroups: [],
  *                 entraRoleMap: '' (optional JSON {"Role name": "id"}),
+ *                 azureRoleMap: '' (optional JSON {"Role name": "role definition id | roleDefinitions path"}),
  *                 awsRoleMap: '' (optional JSON {"Friendly name": "RoleName | path/RoleName | role ARN"}) }
  *   }
  *
@@ -90,6 +91,56 @@ IdiraRequestMapper.ENTRA_ROLES = {
     'License Administrator': '4d6ac14f-3453-41d0-bef9-a3e0c569773a',
     'Service Support Administrator': 'f023fd81-a637-4b56-95fd-791ac0226033'
 };
+
+/**
+ * Azure RBAC built-in role name -> role definition id (Azure resource roles: subscription,
+ * resource group, resource and management group targets — not Entra ID directory roles).
+ * Like Entra template ids, built-in role definition ids are fixed by Microsoft and identical
+ * in every tenant; IdiraCloudPolicyBuilder adds the /providers/Microsoft.Authorization/
+ * roleDefinitions/ prefix. Matching ignores case and extra spaces. Custom roles or corrections
+ * go in the <scope>.azure_role_map property (JSON {"Role name": "id or roleDefinitions path"}),
+ * which wins over this table.
+ * Check any id in the Azure portal: Access control (IAM) -> Roles -> role -> JSON (name field),
+ * or `az role definition list --name "<role>" --query [].name`.
+ */
+IdiraRequestMapper.AZURE_ROLES = {
+    'Owner': '8e3af657-a8ff-443c-a75c-2fe8c4bcb635',
+    'Contributor': 'b24988ac-6180-49b2-a7e3-52cc1f8db306',
+    'Reader': 'acdd72a7-3385-48ef-bd42-f606fba81ae7',
+    'User Access Administrator': '18d7d88d-d35e-4fb5-a5c3-7773c20a72d9',
+    'Role Based Access Control Administrator': 'f58310d9-a9f6-439a-9e8d-f62e7b41a168',
+    'Security Admin': 'fb1c8493-542b-48eb-b624-b4c8fea62acd',
+    'Security Reader': '39bc4728-0917-49c7-9d2c-d95423bc2eb4',
+    'Virtual Machine Contributor': '9980e02c-c2be-4d73-94e8-173b1dc7cf3c',
+    'Virtual Machine Administrator Login': '1c0163c0-47e6-4577-8991-ea5c82e286e4',
+    'Virtual Machine User Login': 'fb879df8-f326-4884-b1cf-06f3ad86be52',
+    'Network Contributor': '4d97b98b-1d4f-4787-a291-c67834d212e7',
+    'Storage Account Contributor': '17d1049b-9a84-46fb-8f53-869881c3d3ab',
+    'Storage Blob Data Owner': 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b',
+    'Storage Blob Data Contributor': 'ba92f5b4-2d11-453d-a403-e96b0029c9fe',
+    'Storage Blob Data Reader': '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1',
+    'Key Vault Administrator': '00482a5a-887f-4fb3-b363-3b7fe8e74483',
+    'Key Vault Contributor': 'f25e0fa2-a7c8-4377-a976-54943a77a395',
+    'Key Vault Reader': '21090545-7ca7-4776-b22c-e363652d74d2',
+    'Key Vault Secrets Officer': 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7',
+    'Key Vault Secrets User': '4633458b-17de-408a-b874-0445c86b69e6',
+    'Monitoring Contributor': '749f88d5-cbae-40b8-bcfc-e573ddc772fa',
+    'Monitoring Reader': '43d0d8ad-25c7-4714-9337-8ba259a9fe05',
+    'Log Analytics Contributor': '92aaf0da-9dab-42b6-94a3-d43ce8d16293',
+    'Log Analytics Reader': '73c42c96-874c-492b-b04d-ab87d138a893',
+    'SQL DB Contributor': '9b7fa17d-e63e-47b0-bb0a-15c516ac86ec',
+    'SQL Server Contributor': '6d8ee4ec-f05a-4a1d-8b00-a9b17e38b437',
+    'Website Contributor': 'de139f84-1756-47ae-9be6-808fbbe84772',
+    'Azure Kubernetes Service Cluster Admin Role': '0ab0b1a8-8aac-4efd-b8c2-3ee1fb270be8',
+    'Azure Kubernetes Service Cluster User Role': '4abbcc35-e782-43d8-92c5-2d3f1bd2253f',
+    'Billing Reader': 'fa23ad8b-c56e-40d8-ac0c-ce449e1d2c64',
+    'Cost Management Contributor': '434105ed-43f6-45c7-a02f-909b2ba83430',
+    'Cost Management Reader': '72fafb9e-0641-4937-9268-a91bfd8191a3',
+    'Backup Operator': '00c29273-979b-4161-815c-10b084fb9324'
+};
+
+/** A role definition ARM path, optionally scoped: [/subscriptions/<id>[/resourceGroups/<rg>]]/providers/Microsoft.Authorization/roleDefinitions/<guid> */
+IdiraRequestMapper.AZURE_ROLE_DEF = /^(\/[^\s]+)?\/providers\/Microsoft\.Authorization\/roleDefinitions\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/i;
 
 /**
  * AWS (SCA, IAM federation — not IAM Identity Center). SCA wants the IAM role ARN
@@ -327,6 +378,10 @@ IdiraRequestMapper.prototype = {
             t.workspaceId = vars.cloud_org_id || '';
             var role = this._entraRoleId(t.roleId, (s || {}).entraRoleMap);
             if (role.error) errors.push(role.error); else t.roleId = role.id;
+        } else if (provider === 'Azure') {
+            // Subscription / resource group / resource / management group: Azure RBAC roles.
+            var rbac = this._azureRoleId(t.roleId, (s || {}).azureRoleMap);
+            if (rbac.error) errors.push(rbac.error); else t.roleId = rbac.id;
         }
         if (provider === 'AWS') {
             var arn = this._awsRoleArn(t.roleId, t.workspaceId, (s || {}).awsRoleMap);
@@ -345,29 +400,57 @@ IdiraRequestMapper.prototype = {
     _entraRoleId: function (value, overridesJson) {
         var v = String(value || '').trim();
         if (!v || IdiraRequestMapper.GUID.test(v)) return { id: v };
+        var r = this._lookupRole(v, overridesJson, 'entra_role_map', IdiraRequestMapper.ENTRA_ROLES,
+            function (id) { return IdiraRequestMapper.GUID.test(id); }, 'a role id (GUID)');
+        return r || { error: 'Unknown Entra ID role "' + v + '". Enter the built-in role name exactly as shown in ' +
+            'Entra (e.g. Global Reader), or the role ID. Custom roles must be added to the entra_role_map property.' };
+    },
+
+    /**
+     * Azure RBAC role name, role definition id or roleDefinitions ARM path -> role definition id/path.
+     * A GUID or ARM path passes through (the builder prefixes a bare GUID).
+     * overridesJson: optional JSON object {"Role name": "id or path"} from <scope>.azure_role_map.
+     */
+    _azureRoleId: function (value, overridesJson) {
+        var v = String(value || '').trim();
+        if (!v || IdiraRequestMapper.GUID.test(v) || IdiraRequestMapper.AZURE_ROLE_DEF.test(v)) return { id: v };
+        var r = this._lookupRole(v, overridesJson, 'azure_role_map', IdiraRequestMapper.AZURE_ROLES,
+            function (id) { return IdiraRequestMapper.GUID.test(id) || IdiraRequestMapper.AZURE_ROLE_DEF.test(id); },
+            'a role definition id (GUID or .../roleDefinitions/<guid> path)');
+        if (r) return r;
+        // Common mix-up: an Entra ID role requested against a subscription.
+        if (this._lookupRole(v, '', '', IdiraRequestMapper.ENTRA_ROLES, null, '')) {
+            return { error: '"' + v + '" is an Entra ID role, not an Azure resource role. For Entra ID roles choose ' +
+                'workspace type "Azure: Directory (Entra ID)".' };
+        }
+        return { error: 'Unknown Azure role "' + v + '". Enter the built-in role name exactly as shown in the ' +
+            'Azure portal (e.g. Reader), or the role definition ID. Custom roles must be added to the azure_role_map property.' };
+    },
+
+    /**
+     * Shared name lookup: the override property first (validated with isId), then the built-in table.
+     * Matching ignores case and extra spaces. Returns { id } / { error }, or null when the name is unknown.
+     */
+    _lookupRole: function (value, overridesJson, prop, table, isId, idDescription) {
         function norm(n) { return String(n).toLowerCase().replace(/\s+/g, ' ').trim(); }
-        var key = norm(v);
+        var key = norm(value);
         if (overridesJson) {
             var extra;
             try { extra = JSON.parse(overridesJson); } catch (e) {
-                return { error: 'System property entra_role_map is not valid JSON' };
+                return { error: 'System property ' + prop + ' is not valid JSON' };
             }
             for (var o in extra) {
                 if (extra.hasOwnProperty(o) && norm(o) === key) {
-                    if (!IdiraRequestMapper.GUID.test(String(extra[o]))) {
-                        return { error: 'entra_role_map entry "' + o + '" is not a role id (GUID)' };
-                    }
-                    return { id: String(extra[o]) };
+                    var id = String(extra[o]).trim();
+                    if (!isId(id)) return { error: prop + ' entry "' + o + '" is not ' + idDescription };
+                    return { id: id };
                 }
             }
         }
-        for (var n in IdiraRequestMapper.ENTRA_ROLES) {
-            if (IdiraRequestMapper.ENTRA_ROLES.hasOwnProperty(n) && norm(n) === key) {
-                return { id: IdiraRequestMapper.ENTRA_ROLES[n] };
-            }
+        for (var n in table) {
+            if (table.hasOwnProperty(n) && norm(n) === key) return { id: table[n] };
         }
-        return { error: 'Unknown Entra ID role "' + v + '". Enter the built-in role name exactly as shown in ' +
-            'Entra (e.g. Global Reader), or the role ID. Custom roles must be added to the entra_role_map property.' };
+        return null;
     },
 
     /**

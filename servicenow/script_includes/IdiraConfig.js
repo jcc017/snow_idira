@@ -41,6 +41,7 @@ IdiraConfig.DEFAULTS = {
 
     // --- SCA cloud specifics -------------------------------------------------
     'entra_role_map': '',               // optional JSON {"Role name": "<role id>"}: custom Entra roles / overrides for directory targets
+    'azure_role_map': '',               // optional JSON {"Role name": "<role definition id>"}: custom Azure RBAC roles / overrides for subscription etc. targets
     'aws_role_map': ''                  // optional JSON {"Friendly name": "RoleName | path/RoleName | role ARN"}: AWS role names for SCA
 };
 

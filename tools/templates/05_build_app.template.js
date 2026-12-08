@@ -49,6 +49,7 @@ var IDIRA_PROPERTIES = {
     'vm_default_ssh_username': '',
     'vm_default_network_id': '',    // SIA network UUID for the Connect links
     'entra_role_map': '',           // JSON {"Role name": "<role id>"}
+    'azure_role_map': '',           // JSON {"Role name": "<role definition id>"}
     'aws_role_map': ''              // JSON {"Friendly name": "RoleName | path/RoleName | ARN"}
 };
 var OVERWRITE_PROPERTIES = false;

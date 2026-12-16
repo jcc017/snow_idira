@@ -10,6 +10,7 @@
   "scripts": {
     "build": "node tools/build.js",
     "check": "node tools/build.js --check",
+    "build:local": "node tools/build_local.js",
     "test": "node --test tests/"
   }
 }

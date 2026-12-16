@@ -296,7 +296,9 @@ IdiraProvisioner.prototype = {
             ipLogicalName: c.get('vm_ip_logical_name'),
             defaultSshUsername: c.get('vm_default_ssh_username'),
             defaultRdpGroups: c.getList('vm_default_rdp_groups'),
-            entraRoleMap: c.get('entra_role_map')
+            entraRoleMap: c.get('entra_role_map'),
+            azureRoleMap: c.get('azure_role_map'),
+            awsRoleMap: c.get('aws_role_map')
         };
     },
 

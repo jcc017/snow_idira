@@ -12,15 +12,26 @@ const { load, plain } = require('./load');
 const ROOT = path.join(__dirname, '..', 'servicenow');
 const SI = load();
 
-const ctx = vm.createContext({});
-vm.runInContext(fs.readFileSync(path.join(ROOT, 'background_scripts', '10_build_catalog.js'), 'utf8'), ctx);
-const SPEC = plain(vm.runInContext('IDIRA_CATALOG', ctx));
-const Builder = vm.runInContext('IdiraCatalogBuilder', ctx);
+const { override } = require('../tools/build_local');
+
+const CATALOG_SRC = fs.readFileSync(path.join(ROOT, 'background_scripts', '10_build_catalog.js'), 'utf8');
+function loadSpec(azureChoices) {
+  const c = vm.createContext({});
+  vm.runInContext(azureChoices ? override(CATALOG_SRC, 'AZURE_CHOICES', azureChoices) : CATALOG_SRC, c);
+  return { spec: plain(vm.runInContext('IDIRA_CATALOG', c)), Builder: vm.runInContext('IdiraCatalogBuilder', c) };
+}
+const { spec: SPEC, Builder } = loadSpec();
+// Same spec with the optional Azure dropdowns configured (as local/install.json would).
+const AZ_DIR = 'bbbbbbbb-2222-4222-8222-000000000002';
+const AZ_SUBS = [['aaaaaaaa-1111-4111-8111-000000000001', 'Acme Production'], ['aaaaaaaa-1111-4111-8111-000000000009', 'Acme Dev']];
+const SPEC_AZ = loadSpec({ directories: [[AZ_DIR, 'Acme Entra ID']], subscriptions: AZ_SUBS }).spec;
 const mapperSrc = fs.readFileSync(path.join(ROOT, 'script_includes', 'IdiraRequestMapper.js'), 'utf8');
 const provisionerSrc = fs.readFileSync(path.join(ROOT, 'script_includes', 'IdiraProvisioner.js'), 'utf8');
 
 // Variables the code reads that intentionally have no catalog field.
 const OPTIONAL_NOT_IN_CATALOG = new Set(['idle_minutes', 'rdp_reconnect', 'idira_role']);
+// Variables that only exist when AZURE_CHOICES is configured.
+const AZURE_DROPDOWNS = ['azure_directory', 'azure_subscription'];
 
 const setNames = SPEC.variableSet.variables.map((v) => v.name);
 const itemByType = Object.fromEntries(SPEC.items.map((i) => [i.policyType, i]));
@@ -41,9 +52,11 @@ test('one catalog item per policy type, each with a hidden idira_policy_type def
 
 test('every variable the mapper/provisioner reads exists in the catalog spec', () => {
   const read = new Set([...(mapperSrc + provisionerSrc).matchAll(/vars\.([a-z_]+)/g)].map((m) => m[1]));
-  const all = new Set([...setNames, ...SPEC.items.flatMap((i) => i.variables.map((v) => v.name))]);
-  const missing = [...read].filter((n) => !all.has(n) && !OPTIONAL_NOT_IN_CATALOG.has(n));
-  assert.deepEqual(missing, []);
+  for (const [spec, conditional] of [[SPEC, AZURE_DROPDOWNS], [SPEC_AZ, []]]) {
+    const all = new Set([...setNames, ...spec.items.flatMap((i) => i.variables.map((v) => v.name))]);
+    const missing = [...read].filter((n) => !all.has(n) && !OPTIONAL_NOT_IN_CATALOG.has(n) && !conditional.includes(n));
+    assert.deepEqual(missing, []);
+  }
 });
 
 test('per-type mapper variables live on the right item', () => {
@@ -53,7 +66,7 @@ test('per-type mapper variables live on the right item', () => {
     let src = re.exec(mapperSrc)[0];
     if (type === 'vm') src += rdpSrc;
     const names = [...src.matchAll(/vars\.([a-z_]+)/g)].map((m) => m[1]).filter((n) => !OPTIONAL_NOT_IN_CATALOG.has(n));
-    const have = varsOf(itemByType[type]);
+    const have = varsOf(SPEC_AZ.items.find((i) => i.policyType === type));
     for (const n of names) assert.ok(have[n], `${type} mapper reads ${n} but "${itemByType[type].name}" has no such variable`);
   }
 });
@@ -71,7 +84,7 @@ test('select-box choices match the values the code accepts', () => {
 
 test('defaults are valid choices, names are unique, types are known', () => {
   const types = new Set(Object.keys(plain(Builder.TYPES)));
-  for (const item of SPEC.items) {
+  for (const item of [...SPEC.items, ...SPEC_AZ.items]) {
     const all = [...SPEC.variableSet.variables, ...item.variables];
     const names = all.map((v) => v.name);
     assert.equal(new Set(names).size, names.length, item.name + ' has duplicate variable names');
@@ -85,7 +98,7 @@ test('defaults are valid choices, names are unique, types are known', () => {
 });
 
 test('UI policy conditions and actions reference real variables and choice values', () => {
-  for (const item of SPEC.items) {
+  for (const item of [...SPEC.items, ...SPEC_AZ.items]) {
     const have = varsOf(item);
     for (const p of item.uiPolicies) {
       for (const a of p.actions) assert.ok(have[a.variable], `${p.name}: no variable ${a.variable}`);
@@ -107,4 +120,22 @@ test('encodeConditions turns names into IO:<sys_id> terms with OR precedence pre
   assert.equal(b.encodeConditions('rdp_groups=custom^protocol=rdp^ORprotocol=both', ids, 'p'),
     'IO:aaa=custom^IO:bbb=rdp^ORIO:bbb=both^EQ');
   assert.equal(b.encodeConditions('', ids, 'p'), '');
+});
+
+test('Azure dropdowns: absent by default; with AZURE_CHOICES they replace the text fields for Azure', () => {
+  const cloud = (spec) => spec.items.find((i) => i.policyType === 'cloud');
+  const names = (spec) => cloud(spec).variables.map((v) => v.name);
+  for (const n of AZURE_DROPDOWNS) assert.ok(!names(SPEC).includes(n), n + ' should need configuration');
+  const v = varsOf(cloud(SPEC_AZ));
+  assert.deepEqual(v.azure_directory.choices, [[AZ_DIR, `Acme Entra ID (${AZ_DIR})`]]);
+  assert.deepEqual(v.azure_subscription.choices, AZ_SUBS.map(([id, label]) => [id, `${label} (${id})`]));
+
+  const pol = (spec, name) => cloud(spec).uiPolicies.find((p) => p.name === name);
+  // Same policy names in both modes, so a re-run updates instead of leaving stale policies.
+  for (const n of ['Idira: Azure directory ID', 'Idira: cloud workspace ID']) assert.ok(pol(SPEC, n) && pol(SPEC_AZ, n), n);
+  assert.deepEqual(pol(SPEC_AZ, 'Idira: Azure directory ID').actions,
+    [{ variable: 'azure_directory', visible: true, mandatory: true }, { variable: 'cloud_org_id', visible: false }]);
+  assert.doesNotMatch(pol(SPEC_AZ, 'Idira: cloud workspace ID').conditions, /subscription|directory/);
+  assert.equal(pol(SPEC_AZ, 'Idira: Azure subscription').conditions, 'cloud_provider=Azure^cloud_workspace_type=subscription');
+  assert.equal(pol(SPEC, 'Idira: Azure subscription'), undefined);
 });

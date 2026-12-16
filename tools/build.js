@@ -3,6 +3,7 @@
 // Generates the installer background scripts in servicenow/background_scripts/ from
 // tools/templates/*.template.js:
 //   - every template gets tools/lib/builder_base.js embedded at __BUILDER_BASE__
+//   - 05_build_app also gets every servicenow/script_includes/*.js embedded at __SCRIPT_INCLUDES__
 //   - 20_build_automation also gets the business rule / UI action / scheduled job sources
 //     embedded at __BODIES__
 //   node tools/build.js          write the generated files
@@ -23,7 +24,17 @@ const SOURCES = {
   expirySweep: 'scheduled_jobs/idira_expiry_sweep.js',
 };
 
-const SCRIPTS = ['10_build_catalog', '20_build_automation', '30_build_portal'];
+/** Script Includes embedded into 05_build_app.js (name -> source), sorted by name. */
+const SI_DIR = path.join(SN, 'script_includes');
+function scriptIncludes() {
+  const out = {};
+  for (const f of fs.readdirSync(SI_DIR).filter((x) => x.endsWith('.js')).sort()) {
+    out[f.replace(/\.js$/, '')] = fs.readFileSync(path.join(SI_DIR, f), 'utf8');
+  }
+  return out;
+}
+
+const SCRIPTS = ['05_build_app', '10_build_catalog', '20_build_automation', '30_build_portal'];
 const outPath = (name) => path.join(SN, 'background_scripts', name + '.js');
 
 function render(name) {
@@ -31,6 +42,10 @@ function render(name) {
   if (!src.includes('__BUILDER_BASE__')) throw new Error(name + ': template is missing __BUILDER_BASE__');
   const base = fs.readFileSync(BASE, 'utf8').trimEnd();
   src = src.replace('##GENERATED##', 'GENERATED').replace('__BUILDER_BASE__', () => base);
+  if (name === '05_build_app') {
+    if (!src.includes('__SCRIPT_INCLUDES__')) throw new Error(name + ': template is missing __SCRIPT_INCLUDES__');
+    src = src.replace('__SCRIPT_INCLUDES__', () => JSON.stringify(scriptIncludes(), null, 4));
+  }
   if (name === '20_build_automation') {
     if (!src.includes('__BODIES__')) throw new Error(name + ': template is missing __BODIES__');
     const bodies = {};
@@ -60,4 +75,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { render, outPath, SCRIPTS, SOURCES };
+module.exports = { render, outPath, scriptIncludes, SCRIPTS, SOURCES };

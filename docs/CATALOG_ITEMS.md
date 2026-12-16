@@ -110,10 +110,27 @@ Every policy reverses when its condition is false, so these fields stay hidden u
 | 200 | `cloud_provider` | Select Box: `AWS`, `Azure`, `GCP` | yes | Default `AWS` |
 | 300 | `cloud_workspace_type` | Select Box | Azure/GCP | Visible and mandatory for Azure and GCP. Azure: `directory` (Entra ID), `subscription`, `resource_group`, `resource`, `management_group`. GCP: `gcp_organization`, `folder`, `project`. |
 | 400 | `cloud_org_id` | Single Line Text | Azure only | Azure directory ID (UI policy makes it mandatory). AWS org mgmt account / GCP org ID optional. |
-| 500 | `cloud_workspace_id` | Single Line Text | unless Azure directory | Account / subscription / project ID. UI policy `Idira: cloud workspace ID` shows and requires it unless provider = Azure **and** workspace type = `directory`. For a directory target, the mapper sends the directory ID as `workspaceId`. |
-| 600 | `cloud_role_id` | Single Line Text | yes | AWS role ARN / Azure directory: Entra ID role **name** (e.g. `Global Reader`, matched ignoring case) or role ID, sent as a bare GUID with no ARM prefix / other Azure: role definition ID / GCP role. Unknown names fail the request with a message; custom roles go in the `entra_role_map` property. |
+| 410 | `azure_directory` | Select Box | Azure (when configured) | **Only with `AZURE_CHOICES.directories`** (see below). Replaces `cloud_org_id` for Azure: UI policy `Idira: Azure directory ID` shows and requires it and hides the text field. |
+| 500 | `cloud_workspace_id` | Single Line Text | unless Azure directory | Account / subscription / project ID. UI policy `Idira: cloud workspace ID` shows and requires it unless provider = Azure **and** workspace type = `directory`. For a directory target, the mapper sends the directory ID as `workspaceId`. With `AZURE_CHOICES.subscriptions` it is also hidden for Azure `subscription` targets. |
+| 510 | `azure_subscription` | Select Box | Azure subscription (when configured) | **Only with `AZURE_CHOICES.subscriptions`**. UI policy `Idira: Azure subscription` shows and requires it when provider = Azure and workspace type = `subscription`. |
+| 600 | `cloud_role_id` | Single Line Text | yes | AWS: IAM role **name** (the ARN is built from the account ID), role ARN, or a friendly name from the `aws_role_map` property / Azure directory: Entra ID role **name** (e.g. `Global Reader`, matched ignoring case) or role ID, sent as a bare GUID with no ARM prefix / other Azure (subscription, resource group, resource, management group): Azure RBAC role **name** (e.g. `Reader`, matched ignoring case), role definition ID or `…/roleDefinitions/<guid>` path / GCP role. Unknown names fail the request with a message; custom roles go in the `entra_role_map` / `azure_role_map` property. |
+
+**AWS request:** provider `AWS`, the 12-digit account ID, and the role. `ReadOnlyAccessRole` and `ops/ReadOnlyAccessRole` become `arn:aws:iam::<account>:role/...`; a full ARN is sent as is (its account must match). This is SCA with IAM roles federated to Idira, not IAM Identity Center.
 
 **Entra ID directory request:** provider `Azure`, workspace type `Azure: Directory (Entra ID)`, the directory (tenant) ID, and the Entra role name or ID. The payload is `{ roleId: <Entra role id>, workspaceId: <directory id>, orgId: <directory id>, workspaceType: "directory" }`, matching the SDK's SCA test data.
+
+**Azure dropdowns (optional):** set `AZURE_CHOICES` in `10_build_catalog.js` to offer fixed Entra tenants and subscriptions instead of typed IDs. Each list holds `[id, label]` pairs, shown on the form as `label (id)`; an empty list keeps the text field. Keep real IDs out of git: put them in `local/install.json` and run `npm run build:local`:
+
+```json
+"10_build_catalog": {
+  "AZURE_CHOICES": {
+    "directories":   [["<directory id>", "Contoso Entra ID"]],
+    "subscriptions": [["<subscription id>", "Contoso Production"], ["<subscription id>", "Contoso Dev"]]
+  }
+}
+```
+
+The mapper prefers `azure_directory` over `cloud_org_id`, and `azure_subscription` over `cloud_workspace_id` (subscription targets only). Re-running the script after changing the lists updates the choices and the same-named UI policies in place. Resource group, resource and management group targets still use the typed workspace ID.
 
 Cloud console policies have no idle timeout; the builder leaves `idleTime` out.
 

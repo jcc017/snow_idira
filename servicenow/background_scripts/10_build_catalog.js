@@ -25,6 +25,18 @@ var DRY_RUN = true;
 // false = only list them in the log.
 var PRUNE_EXTRA_VARIABLES = false;
 
+// Optional Azure dropdowns for Cloud Console Access. Each list holds [id, label] pairs, e.g.
+//   directories:   [['<directory (tenant) id>', 'Contoso Entra ID']]
+//   subscriptions: [['<subscription id>', 'Contoso Production']]
+// A non-empty list replaces the matching free-text field for Azure requests: "directories"
+// replaces the directory ID, "subscriptions" the workspace ID when the workspace type is
+// Subscription. The form shows each option as "label (id)". Empty = the text field stays. Keep real IDs out of git: set them in
+// local/install.json under "10_build_catalog" and run `npm run build:local`.
+var AZURE_CHOICES = {
+    directories: [],
+    subscriptions: []
+};
+
 var IDIRA_CATALOG = {
     catalogTitle: 'Service Catalog',
     categoryTitle: 'Privileged Access',
@@ -120,7 +132,7 @@ var IDIRA_CATALOG = {
             policyType: 'cloud',
             shortDescription: 'Request time-limited AWS / Azure / GCP console access via CyberArk Idira',
             description: 'Creates a just-in-time Secure Cloud Access (SCA) policy in CyberArk Idira once approved.',
-            variables: [
+            variables: cloudVariables([
                 policyTypeVar('cloud'),
                 { name: 'cloud_provider', type: 'select', order: 200, question: 'Cloud provider', mandatory: true,
                   defaultValue: 'AWS', includeNone: false, choices: [['AWS', 'AWS'], ['Azure', 'Azure'], ['GCP', 'GCP']] },
@@ -135,19 +147,9 @@ var IDIRA_CATALOG = {
                 // so the mapper sends the directory ID as workspaceId (UI policy below).
                 { name: 'cloud_workspace_id', type: 'text', order: 500, question: 'Account / subscription / project ID' },
                 { name: 'cloud_role_id', type: 'text', order: 600, question: 'Role', mandatory: true,
-                  help: 'AWS: role ARN. Azure directory: Entra ID role name (e.g. Global Reader) or role ID. Other Azure: role definition ID. GCP: role name.' }
-            ],
-            uiPolicies: [
-                hidePolicyTypeUiPolicy(),
-                { name: 'Idira: cloud workspace type', conditions: 'cloud_provider=Azure^ORcloud_provider=GCP',
-                  actions: [{ variable: 'cloud_workspace_type', visible: true, mandatory: true }] },
-                { name: 'Idira: Azure directory ID', conditions: 'cloud_provider=Azure',
-                  actions: [{ variable: 'cloud_org_id', mandatory: true }] },
-                // Show + require the workspace ID unless (Azure AND directory). Testing the provider
-                // too means a stale "directory" left over after switching to AWS doesn't hide it.
-                { name: 'Idira: cloud workspace ID', conditions: 'cloud_provider!=Azure^ORcloud_workspace_type!=directory',
-                  actions: [{ variable: 'cloud_workspace_id', visible: true, mandatory: true }] }
-            ]
+                  help: 'AWS: IAM role name (e.g. ReadOnlyAccessRole), role ARN, or a friendly name from aws_role_map. Azure directory: Entra ID role name (e.g. Global Reader) or role ID. Other Azure: Azure role name (e.g. Reader) or role definition ID. GCP: role name.' }
+            ]),
+            uiPolicies: cloudUiPolicies()
         }
     ]
 };
@@ -156,6 +158,59 @@ function policyTypeVar(type) {
     return { name: 'idira_policy_type', type: 'select', order: 100, question: 'Policy type', mandatory: true,
              defaultValue: type, includeNone: false, readOnly: true,
              choices: [['vm', 'SIA VM'], ['db', 'SIA DB'], ['cloud', 'Cloud console']] };
+}
+
+/** Cloud item variables, plus the Azure dropdowns that AZURE_CHOICES enables. */
+function cloudVariables(base) {
+    var vars = base.slice();
+    if (AZURE_CHOICES.directories.length) {
+        vars.push({ name: 'azure_directory', type: 'select', order: 410, question: 'Entra tenant (directory)',
+                    includeNone: true, choices: labelWithId(AZURE_CHOICES.directories) });
+    }
+    if (AZURE_CHOICES.subscriptions.length) {
+        vars.push({ name: 'azure_subscription', type: 'select', order: 510, question: 'Azure subscription',
+                    includeNone: true, choices: labelWithId(AZURE_CHOICES.subscriptions) });
+    }
+    return vars;
+}
+
+/** [id, label] -> [id, 'label (id)'], so requesters can check the ID they're picking. */
+function labelWithId(choices) {
+    return choices.map(function (c) {
+        var label = String(c[1] || '').trim();
+        return [c[0], label ? label + ' (' + c[0] + ')' : c[0]];
+    });
+}
+
+/**
+ * Cloud item UI policies. Policy names stay the same whether or not the Azure dropdowns are
+ * configured, so a re-run after changing AZURE_CHOICES updates the existing policies.
+ * Every condition tests the provider too, so a stale workspace type left over after
+ * switching to AWS doesn't hide or show the wrong field.
+ */
+function cloudUiPolicies() {
+    var dirs = AZURE_CHOICES.directories.length > 0;
+    var subs = AZURE_CHOICES.subscriptions.length > 0;
+    var pols = [
+        hidePolicyTypeUiPolicy(),
+        { name: 'Idira: cloud workspace type', conditions: 'cloud_provider=Azure^ORcloud_provider=GCP',
+          actions: [{ variable: 'cloud_workspace_type', visible: true, mandatory: true }] },
+        // Azure needs the directory: the dropdown when configured (text field hidden), else the text field.
+        { name: 'Idira: Azure directory ID', conditions: 'cloud_provider=Azure',
+          actions: dirs ? [{ variable: 'azure_directory', visible: true, mandatory: true }, { variable: 'cloud_org_id', visible: false }]
+                        : [{ variable: 'cloud_org_id', mandatory: true }] },
+        // Show + require the text workspace ID unless (Azure AND directory) — and, with the
+        // subscription dropdown, unless (Azure AND subscription).
+        { name: 'Idira: cloud workspace ID',
+          conditions: subs ? 'cloud_provider!=Azure^ORcloud_workspace_type=resource_group^ORcloud_workspace_type=resource^ORcloud_workspace_type=management_group'
+                           : 'cloud_provider!=Azure^ORcloud_workspace_type!=directory',
+          actions: [{ variable: 'cloud_workspace_id', visible: true, mandatory: true }] }
+    ];
+    if (subs) {
+        pols.push({ name: 'Idira: Azure subscription', conditions: 'cloud_provider=Azure^cloud_workspace_type=subscription',
+                    actions: [{ variable: 'azure_subscription', visible: true, mandatory: true }] });
+    }
+    return pols;
 }
 
 function hidePolicyTypeUiPolicy() {

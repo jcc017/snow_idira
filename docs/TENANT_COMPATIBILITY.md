@@ -53,6 +53,6 @@ Other points to check on a first live run:
 2. **Create response:** the client accepts `policyId`, `policy_id` or `metadata.policyId`.
 3. **`sourceDirectoryName`** comes from `Core/GetDirectoryServices` → `DisplayName` (e.g. `CyberArk Cloud Directory`).
 4. **Cloud-hosted VM filters** you leave out (regions, VPCs, tags) are sent as empty lists, as the SDK does. Confirm SIA treats empty as "any".
-5. **Entra built-in role IDs** in `IdiraRequestMapper.ENTRA_ROLES` should be spot-checked against Microsoft's list before you rely on them.
+5. **Entra built-in role IDs** in `IdiraRequestMapper.ENTRA_ROLES` and **Azure RBAC built-in role definition IDs** in `IdiraRequestMapper.AZURE_ROLES` were written from memory; spot-check the ones you use against Microsoft's lists before you rely on them (a wrong ID can be corrected in `entra_role_map` / `azure_role_map` without a code change).
 
 Wire formats for both paths are in [API_NOTES.md](API_NOTES.md). If you verify something new, please update this table (see [CONTRIBUTING.md](../CONTRIBUTING.md)).

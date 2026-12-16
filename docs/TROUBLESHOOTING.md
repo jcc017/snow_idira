@@ -35,6 +35,10 @@ Where to look first: the RITM's **Idira Policy** related list (`state`, `last_er
 | `UAP1000` "The policy name must be unique" | Handled: the provisioner adopts the existing policy with that name. |
 | *SSH requires a connect-as username* | The request left the SSH user blank and `vm_default_ssh_username` isn't set. |
 | *Unknown Entra ID role "…"* | Use the built-in role name exactly as shown in Entra, or the role ID; add custom roles to `entra_role_map`. |
+| *Unknown Azure role "…"* | Subscription, resource group, resource or management group request: use the built-in Azure role name exactly as shown in the portal (e.g. `Reader`), or the role definition ID; add custom roles to `azure_role_map`. |
+| *"…" is an Entra ID role, not an Azure resource role* | An Entra ID role was requested with an Azure subscription (etc.) workspace type. Choose workspace type *Azure: Directory (Entra ID)*. |
+| *Unknown AWS role "…"* | The value has characters an IAM role name can't have (e.g. a space). Type the IAM role name or ARN, or add the friendly name to `aws_role_map`. |
+| *ARN … is in account X, but the request is for account Y* | The role ARN (typed or from `aws_role_map`) belongs to another account. Map the role *name* instead so the ARN follows the account ID. |
 | Azure directory policy shows an empty role in Idira | The role was sent as a name instead of an ID. Use a current `IdiraRequestMapper` (it resolves names) and check the ledger payload's `roleId` is a GUID. |
 | Policy created but the requester can't connect (VM) | Target not reachable from a SIA connector, or for IP rules `vm_ip_logical_name` doesn't match SIA's network name. |
 | Nothing happens after approval | The flow isn't attached to the item (re-run `10_build_catalog.js` after creating the flow), or `dry_run = true` (ledger shows `dry_run`). |

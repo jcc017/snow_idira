@@ -1,6 +1,6 @@
 # Install guide — ServiceNow + CyberArk Idira
 
-Allow about 60–90 minutes. Steps 1–2 are on the Idira side; steps 3–12 are in ServiceNow. Placeholders (`<instance>`, `<scope>`, `<subdomain>`, `<identity-tenant>`) are explained in the [README](../README.md#placeholders).
+Allow about 60–90 minutes (less with `05_build_app.js`). Steps 1–2 are on the Idira side; steps 3–12 are in ServiceNow. Placeholders (`<instance>`, `<scope>`, `<subdomain>`, `<identity-tenant>`) are explained in the [README](../README.md#placeholders).
 
 > **Before every ServiceNow step:** check that the **application picker** (globe icon in the header, or **Settings ⚙ → Developer → Application**) shows the right application: your Idira app, or *Global* where a step says so. Records take the application that's current when you create them, and you can't change the Application field afterwards. If you don't see the picker, enable **Settings ⚙ → Developer → Show application picker in header**.
 >
@@ -9,9 +9,9 @@ Allow about 60–90 minutes. Steps 1–2 are on the Idira side; steps 3–12 are
 | Step | Where | Scripted? |
 |---|---|---|
 | 1–2 Idira service identity, SIA prerequisites | Idira | — |
-| 3–4 Scoped app, ledger table | ServiceNow, app scope | manual |
-| 5–6 System properties, OAuth credential | app scope | manual |
-| 7 Script Includes | app scope | paste files |
+| 3 Scoped app | ServiceNow (Studio) | manual |
+| 4, 5, 7 Ledger table, system properties, Script Includes | **global** | `05_build_app.js` (manual steps below are the fallback) |
+| 6 OAuth credential | app scope | manual (the client secret is typed on the form) |
 | 8 Smoke test | app scope | `diagnostics/test_connection.js` |
 | 9 Catalog | **global** | `10_build_catalog.js` |
 | 10 Flow | app scope | manual (Flow Designer) |
@@ -63,6 +63,24 @@ curl -s -X POST "https://<identity-tenant>.id.cyberark.cloud/oauth2/platformtoke
 - Create a role `<scope>.admin` (Studio usually does this).
 
 Create every record in steps 4–8 and 10 **inside this application**.
+
+### Scripted path for steps 4, 5 and 7: `05_build_app.js`
+
+1. Open `servicenow/background_scripts/05_build_app.js`. At the top, set `TARGET_SCOPE` to the scope from step 3. Fill in `IDIRA_PROPERTIES` (step 5 explains each one). Blank values aren't created.
+2. **System Definition → Scripts - Background**, **in scope = global**. Paste the whole file and run it with `DRY_RUN = true`. Read the log, then set `DRY_RUN = false` and run it again.
+3. It creates, owned by your app:
+   - the `<scope>.admin` role
+   - the ledger table with its columns and choices, and ACLs for that role
+   - the *Idira Policy → Request item* related list on the RITM form
+   - the properties
+   - all 12 Script Includes
+
+   Warnings say what to finish by hand.
+4. Continue with **step 6** (OAuth), then **step 8** (smoke test).
+
+**Optional: keep your values out of the repo.** Put your settings in the git-ignored `local/install.json`, keyed by script name. Then `npm run build:local` writes filled-in copies to `local/scripts/`. See the header of `tools/build_local.js`. Example: `{"05_build_app": {"TARGET_SCOPE": "x_1234567_idira", "IDIRA_PROPERTIES": {"subdomain": "acme"}}}`. Re-run it after every `npm run build`.
+
+The script is idempotent. Re-run it after pulling a new version of this repo: it updates only the Script Includes that changed. Existing properties are left alone, so `dry_run = false` survives a re-run; `OVERWRITE_PROPERTIES = true` replaces them. Use the manual steps 4, 5 and 7 below only if the script reports a problem.
 
 ## 4. Ledger table
 
@@ -204,7 +222,7 @@ Re-running is safe: it only applies changes. To change the catalog, edit the `ID
 
 | Action | Input | Script step | Outputs |
 |---|---|---|---|
-| `Idira - Provision Policy` | `requested_item` (Record: sc_req_item) | `flow_actions/idira_provision_policy.js`; script input `ritm_sys_id` = `requested_item` → Sys ID | `success` (True/False), `state`, `policy_id`, `policy_name`, `message` |
+| `Idira - Provision Policy` | `requested_item` (Record: sc_req_item) | `flow_actions/idira_provision_policy.js`; script input `ritm_sys_id` = the `requested_item` pill (the action editor can't expand it to Sys ID; dropping the record pill in gives the sys_id, and the script accepts a record too) | `success` (True/False), `state`, `policy_id`, `policy_name`, `message` |
 | `Idira - Revoke Policy` | `requested_item`, `reason` | `flow_actions/idira_revoke_policy.js` | `success`, `state`, `message` |
 
 **Flow**: `Idira - Access Request` — one flow serves all three catalog items (the provision action picks the policy type from the item's `idira_policy_type`).

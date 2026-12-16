@@ -93,3 +93,24 @@ test('extras inside the variable set are reported too', () => {
   const r = inst.run();
   assert.match(r.log, /Extra variable on variable set Idira Common: old_field \(not in spec\)/);
 });
+
+test('re-run with AZURE_CHOICES adds the Azure dropdowns and updates the existing cloud UI policies in place', () => {
+  const inst = makeCatalogInstance();
+  inst.run();
+  const policies = () => inst.db.catalog_ui_policy.length;
+  const before = policies();
+  const AZ = { directories: [['bbbbbbbb-2222-4222-8222-000000000002', 'Acme Entra ID']],
+    subscriptions: [['aaaaaaaa-1111-4111-8111-000000000001', 'Acme Production'], ['aaaaaaaa-1111-4111-8111-000000000009', 'Acme Dev']] };
+  const r = runScript(inst, SRC, { DRY_RUN: false, PRUNE_EXTRA_VARIABLES: false, AZURE_CHOICES: AZ });
+  assert.deepEqual(r.log.split('\n').filter((l) => /WARNING/.test(l) && !/Flow .* not found/.test(l)), [], r.log);
+  const db = inst.db;
+  const cloud = db.sc_cat_item.find((i) => i.name === 'Cloud Console Access');
+  const dirVar = db.item_option_new.find((v) => v.cat_item === cloud.sys_id && v.name === 'azure_directory');
+  const subVar = db.item_option_new.find((v) => v.cat_item === cloud.sys_id && v.name === 'azure_subscription');
+  assert.ok(dirVar && subVar);
+  assert.deepEqual(db.question_choice.filter((c) => c.question === subVar.sys_id).map((c) => c.text),
+    ['Acme Production (aaaaaaaa-1111-4111-8111-000000000001)', 'Acme Dev (aaaaaaaa-1111-4111-8111-000000000009)']);
+  assert.equal(policies(), before + 1, 'only "Idira: Azure subscription" is new');
+  const again = runScript(inst, SRC, { DRY_RUN: false, PRUNE_EXTRA_VARIABLES: false, AZURE_CHOICES: AZ });
+  assert.equal(again.created + again.updated + again.deleted, 0, again.log);
+});
